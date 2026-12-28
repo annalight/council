@@ -426,6 +426,35 @@ def command(provider: str, mode: str, run_dir: Path, model=None, effort=None,
     return args
 
 
+def stop_on_signals() -> None:
+    """Make SIGTERM and SIGHUP stop a round the way Ctrl+C does.
+
+    Guests run in their own session, so a signal to the runner never reaches them. A signal the
+    caller set to be ignored (nohup) stays ignored.
+    """
+    def interrupt(signum, frame):
+        signal.signal(signum, signal.SIG_IGN)   # a repeat must not cut the cleanup short
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is not None and signal.getsignal(signum) == signal.SIG_DFL:
+            signal.signal(signum, interrupt)
+
+
+def end_group(pid: int) -> None:
+    """Stop whatever a guest left running in its process group. POSIX only.
+
+    A helper that started a session of its own is in another group and is not reached.
+    """
+    if os.name == "nt":
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass    # nothing left (macOS reports a group of only exited processes as PermissionError)
+
+
 def execute(argv: list[str], prompt: str, repo: Path, run_dir: Path, timeout: int, *, child_env=None) -> int:
     """Keep diagnostics and terminate the process tree on timeout/interruption."""
     with (run_dir / "stdout.txt").open("wb") as out, (run_dir / "stderr.txt").open("wb") as err:
@@ -456,6 +485,7 @@ def execute(argv: list[str], prompt: str, repo: Path, run_dir: Path, timeout: in
                     "a leftover process before retrying.")) from exc
             finally:
                 (run_dir / "round.lock").unlink(missing_ok=True)
+            end_group(proc.pid)
             return proc.returncode
 
 
@@ -1003,4 +1033,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    stop_on_signals()
     raise SystemExit(main())

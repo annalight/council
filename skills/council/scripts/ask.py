@@ -145,6 +145,11 @@ def kill_tree(proc):
         return False
 
 
+# Guests now running. --check runs them in worker threads, which never see Ctrl+C themselves.
+LIVE = set()
+STOPPING = threading.Event()
+
+
 def run(cmd, cwd, stdin_path, events_path, stderr_path, timeout, *, child_env=None):
     """Run cmd with stdout/stderr going to files. Returns (exit_code, problem, seconds)."""
     t0 = time.time()
@@ -162,16 +167,26 @@ def run(cmd, cwd, stdin_path, events_path, stderr_path, timeout, *, child_env=No
                 if lock.is_file():
                     try:
                         lock.write_text(str(proc.pid), encoding="utf-8")
-                    except OSError:
-                        kill_tree(proc)
-                        raise
+                    except OSError as exc:
+                        if kill_tree(proc):
+                            raise
+                        # Reported as a problem so that the caller keeps the lock.
+                        return None, (f"could not record the guest ({exc}), and it could NOT be confirmed killed "
+                                      f"(pid {proc.pid}); check for a leftover process"), time.time() - t0
+                LIVE.add(proc)
+                if STOPPING.is_set():
+                    kill_tree(proc)
                 proc.wait(timeout=timeout)
+                plan_runner.end_group(proc.pid)
                 return proc.returncode, None, time.time() - t0
             except subprocess.TimeoutExpired:
                 if proc.poll() is not None:        # it finished by itself right at the limit
+                    plan_runner.end_group(proc.pid)
                     return proc.returncode, None, time.time() - t0
                 gone = kill_tree(proc)
-                why = f"timed out after {timeout} s and was killed" if gone else \
+                stopped = "was killed" if WINDOWS else \
+                    "its process group was killed (a helper that started its own session may still be running)"
+                why = f"timed out after {timeout} s and {stopped}" if gone else \
                       f"timed out after {timeout} s and could NOT be confirmed killed (pid {proc.pid}); check for a leftover process"
                 return None, why, time.time() - t0
             except KeyboardInterrupt:
@@ -179,6 +194,8 @@ def run(cmd, cwd, stdin_path, events_path, stderr_path, timeout, *, child_env=No
                 why = "interrupted; the guest was killed" if gone else \
                       f"interrupted, and the guest could NOT be confirmed killed (pid {proc.pid}); check for a leftover process"
                 return None, why, time.time() - t0
+            finally:
+                LIVE.discard(proc)
     finally:
         if stdin_path:
             stdin.close()
@@ -951,10 +968,16 @@ def check(a, parse):
 
     threads = [threading.Thread(target=one, args=(seat,)) for seat, info in before.items()
                if info["installed"] and info["signed_in"] is not False]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    except KeyboardInterrupt:
+        STOPPING.set()
+        for proc in list(LIVE):
+            kill_tree(proc)
+        raise
 
     config = load_config(for_update=True)
     # Replace the last results as one snapshot. A removed CLI must not remain
@@ -1058,4 +1081,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    plan_runner.stop_on_signals()
     sys.exit(main())
