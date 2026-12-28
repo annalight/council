@@ -13,13 +13,15 @@ If the user only wants a script, use `script-writer` and stop there.
 
 ## Resuming
 
-For a film already started, work from the project file and the shot table. If you do not have them, ask for them. Never rebuild approved shots from memory or from the user's one-line summary.
+For a film already started, work from the project file and the shot table. If you do not have them, look in any connected drive, then ask for them. If there never was a project file, make one from the pictures, clips and shot list the user re-uploads, and have them confirm what is approved before making anything. Never rebuild approved shots from memory or from the user's one-line summary.
 
 ## 1. Write it
 
 First glance at the connected tools: if none can generate video, say so now and what to connect, then carry on with the writing.
 
 Run `script-writer` steps 1 to 6, keeping all its approval stops.
+
+If the user already has an approved script or shot table, do not redo it: start at the first missing step, and run only the editor pass on what exists.
 
 ## 2. Plan the production
 
@@ -35,7 +37,9 @@ Agree the plan and the estimated total cost, including likely retries.
 
 Reference pictures (characters, places, key objects), then storyboard pictures, then clips, then the edit.
 
-**Before any paid call**, state what it makes, the price and the ceiling, then wait for a yes. One yes may cover a named batch with a credit ceiling, retries included. Ask again before exceeding the ceiling or when the price changes. If a reply could mean more than one offer, or is a bare "ok" with several on the table, ask which; spend nothing until it is clear.
+The user sees and approves the reference pictures before storyboard pictures are made, and the storyboard before any clip is made. One yes never covers work on both sides of these stops, even under one overall budget.
+
+**Before any paid call**, state what it makes, the price and the ceiling, then wait for a yes. Take the price from the tool, never from guesswork. If it shows none, say the price is unknown and offer one test generation, approved on that basis, to measure it from the balance. One yes may cover a named batch with a credit ceiling, retries included. Ask again before exceeding the ceiling or when the price changes. If a reply could mean more than one offer, or is a bare "ok" with several on the table, ask which; spend nothing until it is clear.
 
 ## 4. Check before showing
 

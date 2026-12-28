@@ -16,7 +16,7 @@ This skill writes and reviews only. Never generate pictures or video or spend cr
 
 ## 1. Take in the material
 
-Read the outline and every reference you can: look at images; get a scene-by-scene description of video if a tool can do it. Say plainly which references you could not read, and do not guess their content.
+Read the outline and every reference you can: look at images; get a scene-by-scene description of video if a tool can do it for free. If that would cost credits, do not use it: say so, and work from stills or the user's description. Say plainly which references you could not read, and do not guess their content.
 
 ## 2. Confirm the idea
 
@@ -52,7 +52,7 @@ Under the table, give a rough sketch of each shot's composition: a simple drawin
 
 ## 6. Editor pass
 
-Review as a strict final editor: story, pacing, continuity, sound, feasibility, likely glitches. List each problem as **issue → fix**, worst first. Judge a cut only on what you actually saw or heard, and say what you could not check.
+Review as a strict final editor: story, pacing, continuity, sound, feasibility, likely glitches. List each problem as **issue → fix**, worst first. For a new film, then ask which fixes to apply, show the final table and **stop for approval**; only then are the shots approved. Judge a cut only on what you actually saw or heard, and say what you could not check.
 
 ## Always
 
