@@ -1,6 +1,6 @@
 # Design: `script-writer` and `short-film` skills
 
-Status: draft, awaiting approval.
+Status: approved 2026-12-28. They will be run in claude.ai chat.
 
 ## Intent
 The user makes short films with AI video tools. They give a general outline, maybe
@@ -65,8 +65,10 @@ If no tool can generate video, stop after the script and say what to connect.
 3. Two independent skills. Each stands alone; duplicated rules drift.
 
 ## Builder's choices and constraints
-- `skills/script-writer/SKILL.md` and `skills/short-film/SKILL.md`; `short-film` points to
-  `../script-writer/SKILL.md`. `python scripts/validate.py` must pass.
+- `skills/script-writer/SKILL.md` and `skills/short-film/SKILL.md`. Each is uploaded to
+  claude.ai as its own zip, so `short-film` refers to `script-writer` by skill name, not by
+  file path, and says to stop and ask for it if it is not installed.
+- `python scripts/validate.py` must pass.
 - They ship with this repository's plugin, beside the Council skills. Add a README row.
 - Exact wording, project file layout and question choice are left to the builder.
 
