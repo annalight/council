@@ -198,6 +198,8 @@ The free-form runner used by Ask and Back and forth also reports a last-line `VE
 | [`skills/council/references/`](skills/council/references/runtime.md) | Commands, permission boundaries and compatibility for the plan-bound runner |
 | `skills/claudex-loop`, `codex-review`, `codex-build` | Aliases that keep the old commands working |
 | [`skills/claudex-route`](skills/claudex-route/SKILL.md) | Standalone model-routing note; no dependencies |
+| [`skills/script-writer`](skills/script-writer/SKILL.md) | Plans, writes and audits short films; generates nothing |
+| [`skills/short-film`](skills/short-film/SKILL.md) | Takes a short film from outline to finished cut; needs `script-writer` and a video tool |
 
 ## Development and verification
 
