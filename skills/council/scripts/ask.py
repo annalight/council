@@ -131,7 +131,11 @@ def kill_tree(proc):
             if not killed:
                 proc.kill()
         else:
-            os.killpg(os.getpgid(proc.pid), 9)
+            # The guest leads its group (start_new_session), so this works after it has exited too.
+            try:
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
             killed = True
     except Exception:
         try:
@@ -159,9 +163,10 @@ def run(cmd, cwd, stdin_path, events_path, stderr_path, timeout, *, child_env=No
     # reads its input cannot block us before the timeout starts counting.
     stdin = open(stdin_path, "rb") if stdin_path else subprocess.DEVNULL
     try:
-        with open(events_path, "wb") as out, open(stderr_path, "wb") as err:
+        with open(events_path, "wb") as out, open(stderr_path, "wb") as err, plan_runner.HeldSignals() as held:
             proc = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err, stdin=stdin, **kw)
             try:
+                held.release()
                 # Watch stops only the guest. The host runner still records failure and delivers notes.
                 lock = Path(events_path).parent / "round.lock"
                 if lock.is_file():
@@ -177,11 +182,9 @@ def run(cmd, cwd, stdin_path, events_path, stderr_path, timeout, *, child_env=No
                 if STOPPING.is_set():
                     kill_tree(proc)
                 proc.wait(timeout=timeout)
-                plan_runner.end_group(proc.pid)
                 return proc.returncode, None, time.time() - t0
             except subprocess.TimeoutExpired:
                 if proc.poll() is not None:        # it finished by itself right at the limit
-                    plan_runner.end_group(proc.pid)
                     return proc.returncode, None, time.time() - t0
                 gone = kill_tree(proc)
                 stopped = "was killed" if WINDOWS else \
@@ -195,6 +198,7 @@ def run(cmd, cwd, stdin_path, events_path, stderr_path, timeout, *, child_env=No
                       f"interrupted, and the guest could NOT be confirmed killed (pid {proc.pid}); check for a leftover process"
                 return None, why, time.time() - t0
             finally:
+                plan_runner.end_group(proc.pid)
                 LIVE.discard(proc)
     finally:
         if stdin_path:
@@ -972,7 +976,8 @@ def check(a, parse):
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            while t.is_alive():
+                t.join(0.2)     # Windows with Python 3.10 cannot deliver Ctrl+C to an open-ended join
     except KeyboardInterrupt:
         STOPPING.set()
         for proc in list(LIVE):

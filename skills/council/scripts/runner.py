@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -426,20 +427,52 @@ def command(provider: str, mode: str, run_dir: Path, model=None, effort=None,
     return args
 
 
+STOP_SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP")
+
+
+def stop_signals() -> list:
+    return [getattr(signal, name) for name in STOP_SIGNALS if hasattr(signal, name)]
+
+
 def stop_on_signals() -> None:
     """Make SIGTERM and SIGHUP stop a round the way Ctrl+C does.
 
-    Guests run in their own session, so a signal to the runner never reaches them. A signal the
-    caller set to be ignored (nohup) stays ignored.
+    Guests run in their own session, so a signal to the runner never reaches them. Only the first
+    signal counts: a later one must not cut the cleanup short. A signal the caller set to be
+    ignored (nohup) stays ignored.
     """
     def interrupt(signum, frame):
-        signal.signal(signum, signal.SIG_IGN)   # a repeat must not cut the cleanup short
+        for other in stop_signals():
+            signal.signal(other, signal.SIG_IGN)
         raise KeyboardInterrupt
 
-    for name in ("SIGTERM", "SIGHUP"):
-        signum = getattr(signal, name, None)
-        if signum is not None and signal.getsignal(signum) == signal.SIG_DFL:
+    for signum in stop_signals():
+        if signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler):
             signal.signal(signum, interrupt)
+
+
+class HeldSignals:
+    """Hold stop signals while a guest starts, until its handle is somewhere cleanup can reach.
+
+    release() delivers what arrived. Only the main thread receives signals; elsewhere this does nothing.
+    """
+    def __enter__(self):
+        self.previous, self.pending = {}, []
+        if threading.current_thread() is threading.main_thread():
+            for signum in stop_signals():
+                if signal.getsignal(signum) not in (signal.SIG_IGN, None):
+                    self.previous[signum] = signal.signal(signum, lambda num, frame: self.pending.append(num))
+        return self
+
+    def release(self):
+        previous, self.previous = self.previous, {}
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        if self.pending:
+            signal.raise_signal(self.pending.pop(0))
+
+    def __exit__(self, *exc):
+        self.release()
 
 
 def end_group(pid: int) -> None:
@@ -461,9 +494,11 @@ def execute(argv: list[str], prompt: str, repo: Path, run_dir: Path, timeout: in
         options = {"start_new_session": True} if os.name != "nt" else {
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
         # COUNCIL_GUEST tells a guest's own copy of these scripts not to call further guests.
-        with subprocess.Popen(argv, cwd=repo, stdin=subprocess.PIPE, stdout=out, stderr=err,
-                              env={**(child_env or os.environ), "COUNCIL_GUEST": "1", "JURY_GUEST": "1"}, **options) as proc:
+        with HeldSignals() as held, subprocess.Popen(
+                argv, cwd=repo, stdin=subprocess.PIPE, stdout=out, stderr=err,
+                env={**(child_env or os.environ), "COUNCIL_GUEST": "1", "JURY_GUEST": "1"}, **options) as proc:
             try:
+                held.release()
                 if (run_dir / "watch.json").exists():
                     (run_dir / "round.lock").write_text(str(proc.pid), encoding="utf-8")
                 proc.communicate(prompt.encode("utf-8"), timeout=timeout)
@@ -475,7 +510,10 @@ def execute(argv: list[str], prompt: str, repo: Path, run_dir: Path, timeout: in
                             ["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=20,
                             creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
                     else:
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass    # the guest and its group had already exited
                     proc.wait(timeout=10)
                 except (OSError, subprocess.SubprocessError):
                     stopped = False
@@ -484,8 +522,10 @@ def execute(argv: list[str], prompt: str, repo: Path, run_dir: Path, timeout: in
                     "" if stopped else f" The CLI (pid {proc.pid}) could not be confirmed stopped: check for "
                     "a leftover process before retrying.")) from exc
             finally:
-                (run_dir / "round.lock").unlink(missing_ok=True)
-            end_group(proc.pid)
+                try:
+                    end_group(proc.pid)     # first, so that a lock that cannot be removed skips nothing
+                finally:
+                    (run_dir / "round.lock").unlink(missing_ok=True)
             return proc.returncode
 
 

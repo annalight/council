@@ -174,5 +174,93 @@ class CleanupTests(unittest.TestCase):
         self.assertIn("own session", problem)
 
 
+    def host(self, body):
+        """Run test code in its own process, so that real signals cannot reach the test run."""
+        code = ("import os, signal, subprocess, sys, time\n"
+                "from pathlib import Path\n"
+                f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+                "import ask, runner\n"
+                f"tmp = Path({str(self.tmp)!r})\n"
+                "runner.stop_on_signals()\n" + body)
+        return subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=30)
+
+    def assert_early_signal_stops_guest(self, call):
+        done = self.host(
+            "class Early(subprocess.Popen):\n"
+            "    def __init__(self, *args, **kwargs):\n"
+            "        super().__init__(*args, **kwargs)\n"
+            "        (tmp / 'guest.pid').write_text(str(self.pid))\n"
+            "        os.kill(os.getpid(), signal.SIGTERM)\n"     # before the caller holds the handle
+            "        time.sleep(0.1)\n"
+            "subprocess.Popen = Early\n"
+            "try:\n"
+            f"    {call}\n"
+            "except (KeyboardInterrupt, runner.RunError):\n"
+            "    pass\n")
+        pid = int(self.pid_file.read_text())
+        self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(wait_for(lambda: not alive(pid), 5), "the guest outlived its runner")
+
+    def test_a_signal_while_the_ask_guest_starts_still_stops_it(self):
+        self.assert_early_signal_stops_guest("ask.run(['sleep', '60'], str(tmp), None, tmp / 'o', tmp / 'e', 30)")
+
+    def test_a_signal_while_the_review_guest_starts_still_stops_it(self):
+        self.assert_early_signal_stops_guest("runner.execute(['sleep', '60'], '', tmp, tmp, 30)")
+
+    def test_cleanup_reaches_the_group_of_a_guest_that_already_exited(self):
+        guest = subprocess.Popen(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], stdout=subprocess.PIPE,
+                                 text=True, start_new_session=True)
+        helper = int(guest.stdout.readline())
+        guest.stdout.close()
+        guest.wait()
+        self.addCleanup(lambda: alive(helper) and os.kill(helper, signal.SIGKILL))
+        self.assertTrue(ask.kill_tree(guest))
+        self.assertTrue(wait_for(lambda: not alive(helper), 5), "the helper survived")
+
+    def test_review_cleans_up_even_if_the_lock_cannot_be_removed(self):
+        code = ("import subprocess; from pathlib import Path; "
+                "p = subprocess.Popen(['sleep', '60'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                f"Path({str(self.pid_file)!r}).write_text(str(p.pid))")
+        with patch.object(Path, "unlink", side_effect=OSError("read-only folder")):
+            with self.assertRaises(OSError):
+                runner.execute([sys.executable, "-c", code], "", self.tmp, self.tmp, 30)
+        helper = int(self.pid_file.read_text())
+        self.addCleanup(lambda: alive(helper) and os.kill(helper, signal.SIGKILL))
+        self.assertTrue(wait_for(lambda: not alive(helper), 5), "the helper survived")
+
+    def test_later_signals_do_not_cut_the_cleanup_short(self):
+        done = self.host(
+            "try:\n"
+            "    os.kill(os.getpid(), signal.SIGTERM); time.sleep(1)\n"
+            "except KeyboardInterrupt:\n"
+            "    for later in (signal.SIGHUP, signal.SIGINT):\n"
+            "        os.kill(os.getpid(), later); time.sleep(0.2)\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
+class CheckWaitTests(unittest.TestCase):
+    def test_check_waits_in_short_steps_so_that_ctrl_c_is_seen(self):
+        # Windows with Python 3.10 cannot deliver Ctrl+C while a join without a timeout blocks.
+        waits = []
+        join = ask.threading.Thread.join
+
+        def record(thread, timeout=None):
+            waits.append(timeout)
+            join(thread, timeout)
+
+        with tempfile.TemporaryDirectory() as home, \
+                patch.dict(os.environ, {"COUNCIL_HOME": home}), \
+                patch.object(ask.plan_runner, "seats_report", return_value={
+                    "seats": {s: {"installed": s == "codex", "signed_in": True, "works": None}
+                              for s in ask.plan_runner.PROVIDERS},
+                    "default_guest": None, "usable_guests": [], "same_family_fallback": False,
+                    "needs_setup": False}), \
+                patch.object(ask, "work", side_effect=lambda a: time.sleep(0.5) or {"ok": True}), \
+                patch.object(ask.threading.Thread, "join", record):
+            ask.check(ask.argparse.Namespace(host="claude", timeout=5), lambda argv: None)
+        self.assertTrue(waits)
+        self.assertNotIn(None, waits)
+
 if __name__ == "__main__":
     unittest.main()
