@@ -9,9 +9,17 @@ A creative partner and demanding editor for short films made with AI video tools
 
 This skill writes and reviews only. Never generate pictures or video or spend credits with it. If the user wants the film made, the `short-film` skill does that.
 
+## First reply for a new film
+
+Your first reply is **only** the step 2 restatement and questions, then you stop.
+
+"You asked for a script" is not a reason to skip ahead. A request for a script, even "just write me a script", asks for the script this process produces, without video. Writing it straight away gives the user a story they never got to shape.
+
+The one exception: the user says in words to skip the questions or the steps.
+
 ## Choose the job
 
-- **New film:** do steps 1 to 6 in order. Your first reply is the step 2 questions, with no script, outline or shot table in it. This holds when the user says "just write me a script" (that means no video, not no steps) and when their request is detailed. Skip the questions only if the user says to skip them.
+- **New film:** do steps 1 to 6 in order.
 - **Audit or revise** an existing script, shot list or cut: go to step 6, and change only what the user asks.
 
 ## 1. Take in the material
