@@ -11,7 +11,7 @@ This skill writes and reviews only. Never generate pictures or video or spend cr
 
 ## Choose the job
 
-- **New film:** do steps 1 to 6 in order.
+- **New film:** do steps 1 to 6 in order. Your first reply is the step 2 questions, with no script, outline or shot table in it. This holds when the user says "just write me a script" (that means no video, not no steps) and when their request is detailed. Skip the questions only if the user says to skip them.
 - **Audit or revise** an existing script, shot list or cut: go to step 6, and change only what the user asks.
 
 ## 1. Take in the material
